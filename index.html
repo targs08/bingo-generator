@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Карточка бинго</title>
+<meta name="description" content="Создайте карточку бинго и зачёркивайте выпавшие числа.">
+<meta name="theme-color" content="#f3b52f">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23151413'/%3E%3Cpath d='M9 9l14 14M23 9L9 23' stroke='%23f3b52f' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Jost:wght@500;600&display=swap">
+<style>
+  :root { --ink: #151413; --paper: #fbf8f1; --table: #f3b52f; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    background: var(--table);
+    color: var(--ink);
+    font: 500 18px/1.4 Jost, Futura, "Century Gothic", sans-serif;
+  }
+  button { font: inherit; color: inherit; touch-action: manipulation; cursor: pointer; }
+
+  /* Ширина подобрана так, чтобы карточка и кнопки помещались на экран без прокрутки */
+  .card {
+    width: min(100%, 580px, max(240px, (100vh - 120px) * .84));
+    width: min(100%, 580px, max(240px, (100dvh - 120px) * .84));
+    container-type: inline-size;
+    background: var(--ink);
+    border-radius: 24px;
+    box-shadow: 0 2px 3px #6b450055, 0 14px 30px #6b450055;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .inner { padding: 2cqw 5cqw 5cqw; }
+  .letters, .grid { display: grid; grid-template-columns: repeat(5, 1fr); }
+  .letters {
+    color: var(--paper);
+    font: 400 13cqw/1.35 "Alfa Slab One", Rockwell, Georgia, serif;
+    text-align: center;
+  }
+  .grid { gap: 2px; }
+  .cell {
+    position: relative;
+    aspect-ratio: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: var(--paper);
+    display: grid;
+    place-items: center;
+    font-size: 11.5cqw;
+    font-weight: 600;
+    line-height: 1;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .cell:disabled { color: inherit; cursor: default; }
+  .free { font-size: 5cqw; }
+  .cell[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    inset: 5%;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='none' stroke='%23d8261c' stroke-width='11' stroke-linecap='round'%3E%3Cpath d='M12 15Q46 44 88 87M87 11Q56 46 13 89'/%3E%3C/svg%3E") center / contain no-repeat;
+    opacity: .85;
+    pointer-events: none;
+  }
+  .cell:nth-child(3n)::after { transform: rotate(6deg); }
+  .cell:nth-child(4n)::after { transform: rotate(-7deg); }
+
+  .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+  .btn {
+    min-height: 48px;
+    padding: 8px 22px;
+    border: 2px solid var(--ink);
+    border-radius: 12px;
+    background: transparent;
+    font-weight: 600;
+  }
+  .btn.primary { background: var(--ink); color: var(--paper); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  :focus-visible { outline: 4px solid #1456c4; outline-offset: 2px; }
+  .cell:focus-visible { outline-offset: -4px; }
+  @media (hover: hover) {
+    .cell:enabled:hover { background: #fff0c4; }
+    .btn:enabled:hover { background: #fff0c4; color: var(--ink); }
+  }
+
+  dialog {
+    width: min(400px, calc(100% - 32px));
+    padding: 24px;
+    border: 0;
+    border-radius: 18px;
+    background: var(--paper);
+    color: inherit;
+  }
+  dialog::backdrop { background: #1514138c; }
+  dialog p { margin: 0 0 20px; font-size: 20px; }
+  dialog .actions { justify-content: flex-end; }
+</style>
+</head>
+<body>
+<main class="card" aria-label="Карточка бинго">
+  <div class="inner">
+    <div class="letters" aria-hidden="true"><span>B</span><span>I</span><span>N</span><span>G</span><span>O</span></div>
+    <div class="grid" id="grid"></div>
+  </div>
+</main>
+
+<div class="actions">
+  <button class="btn primary" id="new" type="button">Создать карточку</button>
+  <button class="btn" id="clear" type="button" hidden>Стереть отметки</button>
+</div>
+
+<dialog id="confirm" aria-labelledby="question">
+  <form method="dialog">
+    <p id="question"></p>
+    <div class="actions">
+      <button class="btn" value="no">Отмена</button>
+      <button class="btn primary" value="yes" id="yes"></button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+const KEY = 'bingo-card';
+const FREE = 12; // центральная клетка
+const $ = id => document.getElementById(id);
+
+// Состояние: { numbers: 25 чисел по строкам (0 в центре), marked: индексы зачёркнутых клеток }
+let state = load();
+
+function generate() {
+  const numbers = Array(25).fill(0);
+  for (let col = 0; col < 5; col++) {
+    // B 1–15, I 16–30, N 31–45, G 46–60, O 61–75
+    const pool = Array.from({ length: 15 }, (_, i) => col * 15 + i + 1);
+    for (let row = 0; row < 5; row++) {
+      const [n] = pool.splice(Math.floor(Math.random() * pool.length), 1);
+      const i = row * 5 + col;
+      if (i !== FREE) numbers[i] = n;
+    }
+  }
+  return { numbers, marked: [] };
+}
+
+function isValid(s) {
+  return Array.isArray(s?.numbers) && s.numbers.length === 25 && Array.isArray(s.marked) &&
+    s.numbers.every((n, i) => i === FREE ? n === 0
+      : Number.isInteger(n) && n > (i % 5) * 15 && n <= (i % 5 + 1) * 15);
+}
+
+function load() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY));
+    return isValid(saved) ? saved : null;
+  } catch { return null; }
+}
+
+function update(next) {
+  state = next;
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* хранилище недоступно */ }
+  render();
+}
+
+const cells = Array.from({ length: 25 }, (_, i) => {
+  const cell = document.createElement('button');
+  cell.type = 'button';
+  cell.className = 'cell';
+  if (i === FREE) {
+    cell.classList.add('free');
+    cell.textContent = 'FREE';
+  }
+  cell.addEventListener('click', () => {
+    const marked = state.marked.includes(i)
+      ? state.marked.filter(m => m !== i)
+      : [...state.marked, i];
+    update({ ...state, marked });
+  });
+  $('grid').append(cell);
+  return cell;
+});
+
+function render() {
+  cells.forEach((cell, i) => {
+    if (i === FREE) { cell.disabled = true; return; }
+    cell.disabled = !state;
+    cell.textContent = state ? state.numbers[i] : '';
+    if (!state) return;
+    cell.setAttribute('aria-label', `${'BINGO'[i % 5]} ${state.numbers[i]}`);
+    cell.setAttribute('aria-pressed', state.marked.includes(i));
+  });
+  $('new').textContent = state ? 'Новая карточка' : 'Создать карточку';
+  $('clear').hidden = !state;
+  $('clear').disabled = !state?.marked.length;
+}
+
+let onYes;
+function ask(question, yes, action) {
+  $('question').textContent = question;
+  $('yes').textContent = yes;
+  onYes = action;
+  $('confirm').returnValue = '';
+  $('confirm').showModal();
+}
+$('confirm').addEventListener('close', () => {
+  if ($('confirm').returnValue === 'yes') onYes();
+});
+
+$('new').addEventListener('click', () => {
+  const create = () => update(generate());
+  if (!state) create();
+  else ask('Создать новую карточку? Текущая карточка и отметки пропадут.', 'Создать', create);
+});
+$('clear').addEventListener('click', () =>
+  ask('Стереть все отметки? Числа останутся прежними.', 'Стереть', () => update({ ...state, marked: [] })));
+
+// Та же карточка открыта в другой вкладке
+addEventListener('storage', e => {
+  if (e.key === KEY || e.key === null) { state = load(); render(); }
+});
+
+render();
+</script>
+</body>
+</html>
